@@ -4,7 +4,7 @@ namespace UltimateChickenKnight.Mp.Data;
 
 public class PickObjectPacket : IPacketData
 {
-    public int Index;
+    public int Index = -1;
     public bool FinishSelect;
     
     public void WriteData(IPacket packet)

@@ -7,12 +7,14 @@ public class TogglePlayingPacket : IPacketData
     public bool Playing;
     public string Scene;
     public int Seed;
+    public int PlayerCount;
     
     public void WriteData(IPacket packet)
     {
         packet.Write(Playing);
         packet.Write(Scene);
         packet.Write(Seed);
+        packet.Write(PlayerCount);
     }
 
     public void ReadData(IPacket packet)
@@ -20,6 +22,7 @@ public class TogglePlayingPacket : IPacketData
         Playing = packet.ReadBool();
         Scene = packet.ReadString();
         Seed = packet.ReadInt();
+        PlayerCount = packet.ReadInt();
     }
 
     public bool IsReliable => true;

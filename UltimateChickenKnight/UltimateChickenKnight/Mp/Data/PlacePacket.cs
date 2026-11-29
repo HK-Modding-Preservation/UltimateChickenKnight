@@ -5,7 +5,7 @@ namespace UltimateChickenKnight.Mp.Data;
 public class PlacePacket : IPacketData
 {
     public bool IsErase;
-    public string Data;
+    public string Data = string.Empty;
     public bool FinishPlace;
     public ushort Id;
     

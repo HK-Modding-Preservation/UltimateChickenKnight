@@ -16,6 +16,7 @@ using UltimateChickenKnight.Mp.Data;
 using UltimateChickenKnight.Picker;
 using UnityEngine;
 using UnityEngine.EventSystems;
+using UnityEngine.Networking;
 using UnityEngine.UI;
 using static System.String;
 using Object = UnityEngine.Object;
@@ -26,12 +27,13 @@ namespace UltimateChickenKnight;
 public static class UcsEditorUI
 {
     private static readonly Sprite BoxSprite = ResourceUtils.LoadSpriteResource("box", FilterMode.Point);
+    private static readonly Sprite WinBoxSprite = ResourceUtils.LoadSpriteResource("win_box", FilterMode.Point);
     
     #region Pool
     private static readonly Pool Pool = new(
         new EraserElement(),
         new CategoryElement(Categories.Enemies, 200),
-        new CategoryElement(Categories.Abilities, 40, s =>
+        new CategoryElement(Categories.Abilities, 20, s =>
         {
             return s switch
             {
@@ -68,7 +70,7 @@ public static class UcsEditorUI
         {
             return s switch
             {
-                "Colosseum Wall" or "Colosseum Platform" => false,
+                "Colosseum Wall" or "Colosseum Platform" or "Water Area" => false,
                 _ => true
             };
         })
@@ -76,6 +78,7 @@ public static class UcsEditorUI
     #endregion
     
     public static int Seed;
+    public static int PlayerCount;
     
     private static GameObject _ui;
     private static GameObject _selector;
@@ -110,15 +113,15 @@ public static class UcsEditorUI
         _selector.RemoveOffset();
         _selector.SetActive(false);
         
-        ((RectTransform)_selector.transform).sizeDelta = new Vector2(200, 200);
+        ((RectTransform)_selector.transform).sizeDelta = new Vector2(800, 200);
 
         var i = 0;
-        for (var x = -1; x <= 1; x++)
+        for (var x = -2; x <= 2; x++)
         {
             for (var y = -1; y <= 1; y++)
             {
                 var select = UIUtils.MakeImage($"Object {i}", _selector,
-                    new Vector2(x * 250, y * 250),
+                    Vector2.zero,
                     new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f),
                     new Vector2(250, 250));
                 select.preserveAspect = true;
@@ -126,6 +129,7 @@ public static class UcsEditorUI
                 var selector = select.gameObject.AddComponent<ImageSelector>();
                 selector.img = select;
                 selector.index = i;
+                selector.generalPos = new Vector2(x * 250, y * 250);
                 Images.Add(selector);
                 
                 i++;
@@ -140,48 +144,75 @@ public static class UcsEditorUI
             new Vector2(200, 200));
         
         userInfo.preserveAspect = true;
-        userInfo.sprite = BoxSprite;
+        userInfo.sprite = WinBoxSprite;
         _playerInfo = userInfo.gameObject;
         _playerInfo.RemoveOffset();
         _playerInfo.SetActive(false);
 
-        for (var x = 0; x <= 1; x++)
+        for (var y = 0; y < 5; y++)
         {
-            for (var y = 1.5f; y >= -1.5f; y--)
+            for (var x = 0; x <= 1; x++)
             {
                 var userLine = new GameObject($"User {y}");
                 userLine.transform.SetParent(_playerInfo.transform);
                 userLine.RemoveOffset();
 
+                var xPos = -360 + x * 410;
+                var yPos = (2 - y) * 85;
+
                 var pi = userLine.AddComponent<PlayerInfo>();
 
-                pi.img = UIUtils.MakeImage("Profile", userLine,
-                    new Vector2(-200 + x * 260, y * 135),
+                var bg = UIUtils.MakeImage("Score Bg", userLine,
+                    new Vector2(xPos + 192, yPos),
                     new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f),
-                    new Vector2(200, 200));
+                    new Vector2(650, 100));
+                bg.sprite = UIUtils.Square;
+                bg.color = new Color(0.588f, 0.294f, 0, 0.2f);
+
+                pi.score = UIUtils.MakeImage("Score", userLine,
+                    new Vector2(xPos + 30, yPos),
+                    new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f),
+                    new Vector2(0, 80));
+                pi.score.sprite = UIUtils.Square;
+                pi.score.rectTransform.pivot = new Vector2(0, 0.5f);
+
+                pi.img = UIUtils.MakeImage("Profile", userLine,
+                    new Vector2(xPos, yPos),
+                    new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f),
+                    new Vector2(120, 120));
                 pi.img.preserveAspect = true;
 
                 pi.userText = UIUtils.MakeLabel("Name", userLine,
-                        new Vector2(-100 + x * 260, y * 135),
+                        new Vector2(xPos, yPos - 5),
                         new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f))
                     .textComponent;
                 pi.userText.color = Color.black;
-                pi.userText.fontSize = 21;
-                pi.userText.alignment = TextAnchor.UpperLeft;
+                pi.userText.fontSize = 12;
+                pi.userText.alignment = TextAnchor.LowerCenter;
 
-                pi.scoreText = UIUtils.MakeLabel("Score", userLine,
-                        new Vector2(-100 + x * 260, y * 135),
+                pi.scoreText = UIUtils.MakeLabel("ScoreText", userLine,
+                        new Vector2(xPos + 80, yPos),
                         new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f))
                     .textComponent;
                 pi.scoreText.color = Color.black;
-                pi.scoreText.fontSize = 21;
-                pi.scoreText.alignment = TextAnchor.LowerLeft;
-                
+                pi.scoreText.fontSize = 12;
+                pi.scoreText.alignment = TextAnchor.MiddleLeft;
+                pi.scoreText.transform.SetAsLastSibling();
+
+                pi.newsText = UIUtils.MakeLabel("NewsText", userLine,
+                        new Vector2(xPos + 300, yPos),
+                        new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f))
+                    .textComponent;
+                pi.newsText.color = Color.black;
+                pi.newsText.fontSize = 12;
+                pi.newsText.alignment = TextAnchor.MiddleRight;
+                pi.newsText.transform.SetAsLastSibling();
+
                 InfoLines.Add(pi);
             }
         }
 
-        ((RectTransform)_playerInfo.transform).sizeDelta = new Vector2(600, 600);
+        ((RectTransform)_playerInfo.transform).sizeDelta = new Vector2(800, 600);
 
         var np = UIUtils.MakeImage("Name Preview", _ui, Vector2.zero,
             new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(10, 10));
@@ -226,18 +257,40 @@ public static class UcsEditorUI
     public class PlayerInfo : MonoBehaviour
     {
         public Image img;
+        public Image score;
         public Text userText;
         public Text scoreText;
+        public Text newsText;
     }
 
     public class ImageSelector : MonoBehaviour, IPointerClickHandler, IPointerEnterHandler, IPointerExitHandler
     {
+        // Will be around here with some variation
+        public Vector2 generalPos;
+        // Will be here
+        public Vector2 targetPos;
+        // Time spent flying to target
+        public float time;
+        
         public Image img;
         public int index;
         public SelectableObject Target;
+
+        private bool _in;
+
+        public RectTransform RectTransform
+        {
+            get
+            {
+                if (field) return field;
+                return field = transform as RectTransform;
+            }
+        }
         
         public void OnPointerClick(PointerEventData eventData)
         {
+            if (time < 3) return;
+
             if (_currentObject != null) return;
             _currentObject = Target;
             gameObject.SetActive(false);
@@ -245,15 +298,46 @@ public static class UcsEditorUI
             UcsClientAddon.Send(index);
         }
 
+        private void OnDisable()
+        {
+            _in = false;
+            OnPointerExit(null);
+        }
+
         public void OnPointerEnter(PointerEventData eventData)
         {
+            if (time < 3)
+            {
+                _in = true;
+                return;
+            }
+
+            _in = false;
+
             _namePreview.UpdateText(Target.GetName());
             _namePreview.gameObject.SetActive(true);
         }
-
-        public void OnPointerExit(PointerEventData eventData)
+        
+        public void OnPointerExit(PointerEventData _)
         {
+            _in = false;
+            if (time < 3) return;
+            
             if (_namePreview.currentText == Target.GetName()) _namePreview.gameObject.SetActive(false);
+        }
+        
+        private void Update()
+        {
+            time += Time.deltaTime * 3;
+            RectTransform.anchoredPosition = time switch
+            {
+                < 0.5f => new Vector2(-time * 14, 0),
+                < 1.5f => new Vector2((time - 1) * 14, 0),
+                < 2 => new Vector2((2 - time) * 14, 0),
+                _ => Vector2.Lerp(Vector2.zero, targetPos, Mathf.Clamp01(time - 2))
+            };
+            
+            if (_in && time >= 3) OnPointerEnter(null);
         }
     }
 
@@ -267,12 +351,27 @@ public static class UcsEditorUI
         _currentObject = null;
 
         List<SelectableObject> selected = [];
-        foreach (var selector in Images)
+        Random.InitState(Seed);
+        var num = Math.Min(Math.Max(PlayerCount, 8) + Random.RandomRangeInt(1, 4), 15);
+        HashSet<int> enable = [];
+        while (enable.Count < num) enable.Add(Random.RandomRangeInt(0, 15));
+        Seed++;
+        
+        for (var i = 0; i < 15; i++)
         {
+            var selector = Images[i];
+
+            if (!enable.Contains(i))
+            {
+                selector.gameObject.SetActive(false);
+                continue;
+            }
+
+            selector.time = 0;
+            selector.RectTransform.anchoredPosition = Vector2.zero;
+            selector.targetPos = selector.generalPos + new Vector2(Random.Range(-35f, 35f), Random.Range(-35f, 35f));
+                
             var img = selector.img;
-            
-            img.gameObject.SetActive(true);
-            
             var selectable = Pool.Generate(Seed);
 
             while (selected.Contains(selectable) || Random.value > 0.8f)
@@ -311,6 +410,7 @@ public static class UcsEditorUI
             }
             
             img.transform.SetRotationZ(rot);
+            selector.gameObject.SetActive(true);
             
             Seed = Random.RandomRangeInt(0, int.MaxValue);
         }
@@ -338,10 +438,10 @@ public static class UcsEditorUI
     private static IEnumerator DoFinishSelect()
     {
         yield return new WaitForSeconds(1);
+        PlayerData.instance.disablePause = false;
         
         _selector.SetActive(false);
         _namePreview.gameObject.SetActive(false);
-        foreach (var fc in ForeignCursors.Values) fc.gameObject.SetActive(true);
         CursorRot = 0;
         CursorFlipped = false;
 
@@ -517,6 +617,7 @@ public static class UcsEditorUI
         if (got) yield return obj.EnsureLoaded();
 
         var cursor = ForeignCursors[data.Id];
+        cursor.gameObject.SetActive(true);
         cursor.Setup(obj);
         cursor.UpdatePreview(data);
     }
@@ -567,23 +668,67 @@ public static class UcsEditorUI
         }
     }
 
-    public static void ShowInfo(List<(string, string, int)> userInfo)
+    public static void ShowInfo(List<(string, string, int, string)> userInfo)
     {
         userInfo.Sort((a, b) => 
             Compare(a.Item1, b.Item1, StringComparison.InvariantCulture));
         
         _playerInfo.SetActive(true);
-        for (var i = 0; i < 8; i++)
+        for (var i = 0; i < 10; i++)
         {
             if (i < userInfo.Count)
             {
+                var info = userInfo[i];
                 var line = InfoLines[i];
+                
                 line.gameObject.SetActive(true);
-                line.userText.text = userInfo[i].Item1;
-                line.scoreText.text = userInfo[i].Item3.ToString();
-                SharerManager.DoGetSprite(userInfo[i].Item2, line.img);
+                line.userText.text = info.Item1;
+                var tp = UcsConfig.CurrentSettings.targetPoints;
+                line.scoreText.text = $"{info.Item3} / {tp}";
+                line.newsText.text = info.Item4;
+                line.score.rectTransform.sizeDelta 
+                    = new Vector2(640f * info.Item3 / tp, 80);
+                DoGetSprite(info.Item2, line.img, line.score);
             } else InfoLines[i].gameObject.SetActive(false);
         }
+    }
+    
+    private static readonly Dictionary<string, Sprite> Cache = [];
+    
+    public class SpriteURL : MonoBehaviour;
+
+    private static void DoGetSprite(string url, Image apply, Image colour)
+    {
+        var spriteURL = apply.gameObject.GetOrAddComponent<SpriteURL>();
+        spriteURL.StopAllCoroutines();
+        spriteURL.StartCoroutine(GetSprite(url, apply, colour));
+    }
+    
+    private static IEnumerator GetSprite(string url, Image apply, Image colour)
+    {
+        if (Cache.TryGetValue(url, out var sprite))
+        {
+            apply.sprite = sprite;
+            var tex = apply.sprite.texture;
+            colour.color = tex.GetPixels(tex.mipmapCount - 1)[0];
+            yield break;
+        }
+        apply.sprite = SharerManager.Placeholder;
+        var www = UnityWebRequestTexture.GetTexture(url);
+        www.timeout = 30;
+        yield return www.SendWebRequest();
+
+        if (www.result == UnityWebRequest.Result.Success)
+        {
+            var tex = DownloadHandlerTexture.GetContent(www);
+            if (tex.width < 1 || tex.height < 1) apply.sprite = SharerManager.Placeholder;
+            else
+            {
+                apply.sprite = Cache[url] = Sprite.Create(tex, new Rect(0, 0, tex.width, tex.height), default);
+                colour.color = tex.GetPixels(tex.mipmapCount - 1)[0];
+            }
+        }
+        else apply.sprite = SharerManager.Placeholder;
     }
 
     public static void HideInfo() => _playerInfo.SetActive(false);

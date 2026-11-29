@@ -10,6 +10,7 @@ namespace UltimateChickenKnight;
 public static class UcsCursorManager
 {
     private static GameObject _cursorObject;
+    private static UcsEditorUI.UcsCursor _cursorScript;
     public static PreviewUtils.Preview CursorPreview;
 
     public static MeshRenderer[] Mrs = [];
@@ -54,8 +55,8 @@ public static class UcsCursorManager
                     out offset);
             }
         
-            var cursor = _cursorObject.AddComponent<UcsEditorUI.UcsCursor>();
-            cursor.offset = offset;
+            _cursorScript = _cursorObject.AddComponent<UcsEditorUI.UcsCursor>();
+            _cursorScript.offset = offset;
             CursorPreview = _cursorObject.AddComponent<PreviewUtils.Preview>();
             CursorPreview.Setup(type);
 
@@ -77,7 +78,7 @@ public static class UcsCursorManager
             Object.DontDestroyOnLoad(_cursorObject);
 
             _cursorObject.AddComponent<SpriteRenderer>().sprite = selectable.GetUISprite();
-            _cursorObject.AddComponent<UcsEditorUI.UcsCursor>();
+            _cursorScript = _cursorObject.AddComponent<UcsEditorUI.UcsCursor>();
             
             Mrs = [];
             Srs = [];
@@ -86,6 +87,12 @@ public static class UcsCursorManager
         if (type != null)
         {
             var rot = UcsEditorUI.CursorRot + type.Prefab.transform.GetRotation2D();
+            if (type.SpritePreview)
+            {
+                rot += type.Tk2dRotation + type.ChildRotation;
+                if (_cursorScript) _cursorScript.offset = 
+                    PreviewUtils.CalculateOffset(type, UcsEditorUI.CursorFlipped, UcsEditorUI.CursorRot, 1);
+            }
             _cursorObject.transform.SetRotation2D(rot);
 
             _cursorObject.transform.localScale = type.IgnoreScale ? Vector3.one : type.Prefab.transform.localScale;

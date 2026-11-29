@@ -33,21 +33,32 @@ public class UcsClientAddon : ClientAddon
         netReceiver.RegisterPacketHandler<TogglePlayingPacket>(PacketId.StartStop, HandlePlayToggle);
         netReceiver.RegisterPacketHandler<CursorInfoPacket>(PacketId.CursorInfo, data => 
             UltimateChickenKnight.Instance.StartCoroutine(UcsEditorUI.UpdateForeignCursor(data)));
-        netReceiver.RegisterPacketHandler<ToEditorPacket>(PacketId.ToEditor, HandleModeToggle);
+        netReceiver.RegisterPacketHandler<RoundCompletePacket>(PacketId.RoundComplete, HandleRoundComplete);
         netReceiver.RegisterPacketHandler<PickObjectPacket>(PacketId.DidSelect, HandlePickObject);
         netReceiver.RegisterPacketHandler<PlacePacket>(PacketId.DidPlace, HandlePlace);
         netReceiver.RegisterPacketHandler<TeleportPacket>(PacketId.Teleport, HandleTeleport);
         
+        netReceiver.RegisterPacketHandler<ExtendPacket>(PacketId.Extend, 
+            packet =>
+            {
+                UcsConfig.CurrentSettings.targetPoints += packet.Amount;
+                clientApi.UiManager.ChatBox.AddMessage($"Extending game by {packet.Amount} points");
+            });
+
         netReceiver.RegisterPacketHandler<GameInfoPacket>(PacketId.GameInfo, packet =>
         {
             if (packet.Complete)
             {
-                UltimateChickenKnight.Instance.Settings.DeathType =
-                    (UltimateChickenKnight.DeathType)packet.DeathType;
+                // Set current game settings to the ones shared
+                UcsConfig.CurrentSettings = packet.Config;
             }
             else
             {
-                packet.DeathType = (int)UltimateChickenKnight.Instance.Settings.DeathType;
+                // Give the packet the host's settings to share
+                packet.Config = UcsConfig.PersonalSettings;
+                packet.WinPoints = UcsConfig.PersonalSettings.winPoints;
+                packet.FirstPoints = UcsConfig.PersonalSettings.firstPoints;
+                packet.TargetPoints = UcsConfig.PersonalSettings.targetPoints;
                 packet.Complete = true;
                 _networkSender.SendSingleData(PacketId.GameInfo, packet);
             }
@@ -62,7 +73,18 @@ public class UcsClientAddon : ClientAddon
             UcsEditManager.RoundOver = false;
             UcsEditManager.IsEditing = false;
             UcsEditManager.OpenEditor = false;
+            PlayerData.instance.disablePause = false;
         };
+    }
+
+    private static void StopPlaying()
+    {
+        UcsEditorUI.HideForeignCursors();
+        UcsEditManager.IsPlaying = false;
+        UcsEditManager.RoundOver = false;
+        UcsEditManager.IsEditing = false;
+        UcsEditManager.OpenEditor = false;
+        PlayerData.instance.disablePause = false;
     }
 
     public static void Send(int index)
@@ -93,36 +115,39 @@ public class UcsClientAddon : ClientAddon
             UcsEditManager.IsPlaying = true;
             UcsEditManager.OpenEditor = true;
         }
-        else
-        {
-            UcsEditorUI.HideForeignCursors();
-            UcsEditManager.IsPlaying = false;
-            UcsEditManager.RoundOver = false;
-            UcsEditManager.IsEditing = false;
-            UcsEditManager.OpenEditor = false;
-        }
+        else StopPlaying();
 
         UcsEditorUI.Seed = data.Seed;
+        UcsEditorUI.PlayerCount = data.PlayerCount;
         UcsEditManager.GoToScene(data.Scene);
     }
 
-    private static void HandleModeToggle(ToEditorPacket data)
+    private static void HandleRoundComplete(RoundCompletePacket data)
     {
-        UltimateChickenKnight.Instance.StartCoroutine(DoModeToggle(data));
+        UltimateChickenKnight.Instance.StartCoroutine(DoRoundComplete(data));
     }
-    
-    private static IEnumerator DoModeToggle(ToEditorPacket data)
+
+    private static IEnumerator DoRoundComplete(RoundCompletePacket data)
     {
+        if (GameManager.instance.isPaused)
+            yield return GameManager.instance.PauseGameToggle();
+        PlayerData.instance.disablePause = true;
+        
         yield return new WaitForSeconds(2);
         UcsEditorUI.ShowInfo(data.UserInfo);
-        yield return new WaitForSeconds(6);
+        yield return new WaitForSeconds(data.Over ? 10 : 6);
         UcsEditorUI.HideInfo();
         yield return new WaitForSeconds(1);
-        
-        UcsEditorUI.Seed = data.Seed;
-        UcsEditManager.IsEditing = true;
-        UcsEditManager.OpenEditor = true;
-        
+
+        if (data.Over) StopPlaying();
+        else
+        {
+            UcsEditorUI.Seed = data.Seed;
+            UcsEditorUI.PlayerCount = data.PlayerCount;
+            UcsEditManager.IsEditing = true;
+            UcsEditManager.OpenEditor = true;
+        }
+
         UcsEditManager.GoToScene(GameManager.instance.sceneName);
     }
 
@@ -131,7 +156,8 @@ public class UcsClientAddon : ClientAddon
         UcsEditorUI.Select(data.Index);
         if (data.FinishSelect)
         {
-            UcsEditorUI.FinishSelect();
+            if (data.Index != -1) UcsEditorUI.Select(data.Index);
+            if (data.FinishSelect) UcsEditorUI.FinishSelect();
         }
     }
     
@@ -142,24 +168,28 @@ public class UcsClientAddon : ClientAddon
 
     private static void HandlePlace(PlacePacket data)
     {
-        if (data.IsErase)
+        if (!data.Data.IsNullOrWhiteSpace())
         {
-            var placement = UcsEditManager.CurrentEdits.Placements
-                .FirstOrDefault(o => o.ID == data.Data);
-            if (placement != null)
+            if (data.IsErase)
             {
-                placement.Destroy();
-                UcsEditManager.CurrentEdits.Placements.Remove(placement);
+                var placement = UcsEditManager.CurrentEdits.Placements
+                    .FirstOrDefault(o => o.ID == data.Data);
+                if (placement != null)
+                {
+                    placement.Destroy();
+                    UcsEditManager.CurrentEdits.Placements.Remove(placement);
+                }
             }
-        }
-        else
-        {
-            var placement = JsonConvert.DeserializeObject<ObjectPlacement>(data.Data, Converters.All);
-            placement.PlaceGhost();
-            UcsEditManager.CurrentEdits.Placements.Add(placement);
-        }
+            else
+            {
+                var placement = JsonConvert.DeserializeObject<ObjectPlacement>(data.Data, Converters.All);
+                placement.PlaceGhost();
+                UcsEditManager.CurrentEdits.Placements.Add(placement);
+            }
 
-        UcsEditorUI.HideForeignCursor(data.Id);
+            UcsEditorUI.HideForeignCursor(data.Id);
+        }
+        
         if (data.FinishPlace) UltimateChickenKnight.Instance.StartCoroutine(StopEditing());
     }
 

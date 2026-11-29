@@ -1,11 +1,15 @@
-﻿using System.Collections;
+﻿using System;
+using System.Collections;
 using System.Collections.Generic;
+using System.Globalization;
 using Modding;
 using System.Reflection;
 using Architect.Objects.Categories;
 using Architect.Sharer.States;
 using Hkmp.Api.Client;
 using Hkmp.Api.Server;
+using Satchel.BetterMenus;
+using Satchel.BetterMenus.Config;
 using UltimateChickenKnight.Mp;
 using UnityEngine;
 using Object = UnityEngine.Object;
@@ -14,8 +18,8 @@ namespace UltimateChickenKnight;
 
 internal class UltimateChickenKnight()
     : Mod("UltimateChickenKnight"), 
-        IGlobalSettings<UltimateChickenKnight.UckSettings>,
-        IMenuMod
+        IGlobalSettings<UcsConfig>,
+        ICustomMenuMod
 {
     public static Category Arena;
     internal static UltimateChickenKnight Instance { get; private set; }
@@ -67,38 +71,52 @@ internal class UltimateChickenKnight()
         private void Update() => UcsEditManager.Update();
     }
 
-    public UckSettings Settings { get; set; } = new();
+    public UcsConfig Settings { get; set; } = new();
 
-    public class UckSettings
-    {
-        public DeathType DeathType = DeathType.Damage;
-    }
-
-    public enum DeathType
-    {
-        Damage,
-        Hazard,
-        Death
-    }
-
-    public void OnLoadGlobal(UckSettings s)
+    public void OnLoadGlobal(UcsConfig s)
     {
         Settings = s;
     }
 
-    public UckSettings OnSaveGlobal()
+    public UcsConfig OnSaveGlobal()
     {
         return Settings;
     }
+    
+    private Menu _menuRef;
 
-    public List<IMenuMod.MenuEntry> GetMenuData(IMenuMod.MenuEntry? toggleButtonEntry)
+    public MenuScreen GetMenuScreen(MenuScreen modListMenu, ModToggleDelegates? toggleDelegates)
     {
-        return [new IMenuMod.MenuEntry(
-            "Death Type",
-            ["Damage", "Hazard", "Death"], 
-            "Whether a player should lose the round on damage, hazard damage or death", 
-            i => Settings.DeathType = (DeathType)i, 
-            () => (int)Settings.DeathType)];
+        return (_menuRef ??= new Menu(
+            name: "Ultimate Chicken Knight", 
+            elements: [
+                new HorizontalOption(
+                    "Death Type",
+                    "Whether a player should lose the round on damage, hazard damage or death", 
+                    ["Damage", "Hazard", "Death"], 
+                    i => Settings.deathType = (UcsConfig.DeathType)i, 
+                    () => (int)Settings.deathType
+                    ),
+                new InputField(
+                    "TargetPoints",
+                    s => Settings.targetPoints = int.TryParse(s, out var n) ? n : 1000,
+                    () => Settings.targetPoints.ToString(CultureInfo.InvariantCulture),
+                    _config: InputFieldConfig.DefaultWholeNumber
+                    ),
+                new InputField(
+                    "WinPoints",
+                    s => Settings.winPoints = int.TryParse(s, out var n) ? n : 10,
+                    () => Settings.winPoints.ToString(CultureInfo.InvariantCulture),
+                    _config: InputFieldConfig.DefaultWholeNumber
+                    ),
+                new InputField(
+                    "FirstPoints",
+                    s => Settings.firstPoints = int.TryParse(s, out var n) ? n : 5,
+                    () => Settings.firstPoints.ToString(CultureInfo.InvariantCulture),
+                    _config: InputFieldConfig.DefaultWholeNumber
+                    )
+            ]
+        )).GetMenuScreen(modListMenu);
     }
 
     public bool ToggleButtonInsideMenu => false;

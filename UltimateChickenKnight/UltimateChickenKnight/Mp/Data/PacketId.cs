@@ -6,12 +6,13 @@ public enum PacketId
 {
     GameInfo,
     StartStop,
-    ToEditor,
+    RoundComplete,
     DidSelect,
     DidPlace,
     RoundInfo,
     CursorInfo,
-    Teleport
+    Teleport,
+    Extend
 }
 
 public static class PacketIdExtension
@@ -22,12 +23,13 @@ public static class PacketIdExtension
         {
             PacketId.GameInfo => new GameInfoPacket(),
             PacketId.StartStop => new TogglePlayingPacket(),
-            PacketId.ToEditor => new ToEditorPacket(),
+            PacketId.RoundComplete => new RoundCompletePacket(),
             PacketId.DidSelect => new PickObjectPacket(),
             PacketId.DidPlace => new PlacePacket(),
             PacketId.RoundInfo => new RoundInfoPacket(),
             PacketId.CursorInfo => new CursorInfoPacket(),
             PacketId.Teleport => new TeleportPacket(),
+            PacketId.Extend => new ExtendPacket(),
             _ => null
         };
     }

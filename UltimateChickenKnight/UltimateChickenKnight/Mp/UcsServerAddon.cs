@@ -13,6 +13,10 @@ namespace UltimateChickenKnight.Mp;
 
 public class UcsServerAddon : ServerAddon
 {
+    private const string INVALID_USE = "Invalid usage: </ucs> <start|stop>" +
+                                       "\nOr: </ucs> <tp|tph> <player>" +
+                                       "\nOr: </ucs> extend <count>";
+    
     private static IServerApi _serverApi;
     private static IServerAddonNetworkSender<PacketId> _networkSender;
 
@@ -28,16 +32,42 @@ public class UcsServerAddon : ServerAddon
         _serverApi.CommandManager.RegisterCommand(new TogglePlayingCommand());
 
         var netReceiver = serverApi.NetServer.GetNetworkReceiver<PacketId>(this,
-            id => id.GetData());
+            id => id.GetData());serverApi.ServerManager.PlayerDisconnectEvent += player =>
+        {
+            if (Scenes.TryGetValue(player.CurrentScene, out var scene))
+            {
+                scene.Won.Remove(player.Id);
+                scene.CheckRoundOver();
+
+                scene.Selected.Remove(player.Id);
+                if (scene.Selected.Count >= GetPlayers(scene.SceneName).Length)
+                {
+                    _networkSender.SendSingleData(PacketId.DidSelect, new PickObjectPacket
+                    {
+                        FinishSelect = true
+                    }, GetPlayers(player.CurrentScene));
+                }
+                
+                scene.Placed.Remove(player.Id);
+                if (scene.Placed.Count >= GetPlayers(scene.SceneName).Length)
+                {
+                    _networkSender.SendSingleData(PacketId.DidPlace, new PlacePacket
+                    {
+                        FinishPlace = true
+                    }, GetPlayers(player.CurrentScene));
+                }
+            }
+        };
         
         netReceiver.RegisterPacketHandler<PickObjectPacket>(PacketId.DidSelect, (id, packet) =>
         {
             if (!GetScene(id, out var scene)) return;
-            scene.Selected++;
-            if (scene.Selected >= GetPlayers(scene.SceneName).Length)
+            scene.Selected.Add(id);
+            if (scene.Selected.Count >= GetPlayers(scene.SceneName).Length)
             {
                 packet.FinishSelect = true;
-                scene.Placed = 0;
+                scene.Selected.Clear();
+                scene.Placed.Clear();
                 scene.Won.Clear();
             }
             _networkSender.SendSingleData(PacketId.DidSelect, packet, GetPlayers(scene.SceneName));
@@ -46,13 +76,14 @@ public class UcsServerAddon : ServerAddon
         netReceiver.RegisterPacketHandler<PlacePacket>(PacketId.DidPlace, (id, packet) =>
         {
             if (!GetScene(id, out var scene)) return;
-            scene.Placed++;
+            scene.Placed.Add(id);
             packet.Id = id;
-            if (scene.Placed >= GetPlayers(scene.SceneName).Length)
+            if (scene.Placed.Count >= GetPlayers(scene.SceneName).Length)
             {
                 packet.FinishPlace = true;
                 scene.Editing = false;
-                scene.Selected = 0;
+                scene.Placed.Clear();
+                scene.Selected.Clear();
                 scene.Won.Clear();
             }
             _networkSender.SendSingleData(PacketId.DidPlace, packet, GetPlayers(scene.SceneName));
@@ -61,6 +92,9 @@ public class UcsServerAddon : ServerAddon
         netReceiver.RegisterPacketHandler<GameInfoPacket>(PacketId.GameInfo, (id, packet) =>
         {
             if (!GetScene(id, out var scene)) return;
+            scene.WinPoints = packet.WinPoints;
+            scene.FirstPoints = packet.FirstPoints;
+            scene.TargetPoints = packet.TargetPoints;
             _networkSender.SendSingleData(PacketId.GameInfo, packet, GetPlayers(scene.SceneName));
         });
         
@@ -75,32 +109,65 @@ public class UcsServerAddon : ServerAddon
         {
             if (!GetScene(id, out var scene)) return;
             scene.Won[id] = packet.Won;
+            if (packet.Won && !scene.HasFirst)
+            {
+                scene.HasFirst = true;
+                scene.First = id;
+            }
             Pfps[id] = packet.UserPfp;
-            if (scene.Won.Count >= GetPlayers(scene.SceneName).Length && !scene.Editing) ToEditor(scene);
+            scene.CheckRoundOver();
         });
     }
-
+    
     private static void ToEditor(UcsServerScene scene)
     {
-        scene.Selected = 0;
-        scene.Placed = 0;
+        scene.Selected.Clear();
+        scene.Placed.Clear();
+        Dictionary<ushort, string> winText = [];
+        var over = false;
         foreach (var (id, won) in scene.Won)
         {
-            scene.Wins[id] = scene.Wins.GetValueOrDefault(id, 0) + (won ? 1 : 0);
+            var adding = "";
+            scene.Wins[id] = scene.Wins.GetValueOrDefault(id, 0);
+            if (won)
+            {
+                scene.Wins[id] += scene.WinPoints;
+                adding += $"Finished +{scene.WinPoints}";
+                if (scene.First == id)
+                {
+                    scene.Wins[id] += scene.FirstPoints;
+                    adding += $"\nWinner +{scene.FirstPoints}";
+                }
+
+                if (scene.Wins[id] >= scene.TargetPoints)
+                {
+                    scene.Wins[id] = scene.TargetPoints;
+                    over = true;
+                }
+            }
+
+            winText[id] = adding;
         }
+
+        scene.HasFirst = false;
         scene.Won.Clear();
         scene.Editing = true;
-        _networkSender.SendSingleData(PacketId.ToEditor, new ToEditorPacket
+        _networkSender.SendSingleData(PacketId.RoundComplete, new RoundCompletePacket
         {
             UserInfo = scene.Wins.Select(i => 
-                (_serverApi.ServerManager.GetPlayer(i.Key)?.Username ?? "", 
-                    Pfps.GetValueOrDefault(i.Key, ""),
-                    i.Value))
+                    (_serverApi.ServerManager.GetPlayer(i.Key)?.Username ?? "", 
+                        Pfps.GetValueOrDefault(i.Key, ""),
+                        i.Value,
+                        winText.GetValueOrDefault(i.Key, "")))
                 .ToList(),
-            Seed = Random.Next()
+            Seed = Random.Next(),
+            PlayerCount = GetPlayers(scene.SceneName).Length,
+            Over = over
         }, GetPlayers(scene.SceneName));
+        
+        if (over) Scenes.Remove(scene.SceneName);
     }
-
+    
     protected override string Name => "UltimateChickenKnight";
     protected override string Version => UltimateChickenKnight.Version;
     public override bool NeedsNetwork => true;
@@ -122,8 +189,7 @@ public class UcsServerAddon : ServerAddon
             }
             if (arguments.Length < 2)
             {
-                commandSender.SendMessage("Invalid usage: </ucs> <start|stop>" +
-                                          "\nOr: </ucs> <tp|tph> <player>");
+                commandSender.SendMessage(INVALID_USE);
                 return;
             }
             switch (arguments[1])
@@ -152,7 +218,8 @@ public class UcsServerAddon : ServerAddon
                     {
                         Playing = true,
                         Scene = player.CurrentScene,
-                        Seed = Random.Next()
+                        Seed = Random.Next(),
+                        PlayerCount = GetPlayers(player.CurrentScene).Length
                     }, GetPlayers(player.CurrentScene));
                     commandSender.SendMessage("Starting Ultimate Chicken Knight!");
                     break;
@@ -173,11 +240,11 @@ public class UcsServerAddon : ServerAddon
                     StopGame(player.CurrentScene);
                     commandSender.SendMessage("Stopping Ultimate Chicken Knight!");
                     break;
-                default:
-                    if (arguments.Length != 3 || (arguments[1] != "tph" && arguments[1] != "tp"))
+                case "tph":
+                case "tp":
+                    if (arguments.Length != 3)
                     {
-                        commandSender.SendMessage("Invalid usage: </ucs> <start|stop>" +
-                                                  "\nOr: </ucs> <tp|tph> <player>");
+                        commandSender.SendMessage(INVALID_USE);
                         return;
                     }
 
@@ -204,6 +271,24 @@ public class UcsServerAddon : ServerAddon
                     
                     commandSender.SendMessage($"Teleporting {tp.Username} to {tpto.CurrentScene}");
                     break;
+                case "extend":
+                    if (arguments.Length != 3 || !int.TryParse(arguments[2], out var num))
+                    {
+                        commandSender.SendMessage(INVALID_USE);
+                        return;
+                    }
+                    
+                    _networkSender.SendSingleData(PacketId.Extend, new ExtendPacket
+                    {
+                        Amount = num
+                    }, GetPlayers(player.CurrentScene));
+                    if (Scenes.TryGetValue(player.CurrentScene, out var scene)) 
+                        scene.TargetPoints += num;
+                    
+                    break;
+                default:
+                    commandSender.SendMessage(INVALID_USE);
+                    return;
             }
         }
         
@@ -217,7 +302,8 @@ public class UcsServerAddon : ServerAddon
         {
             Playing = false,
             Scene = scene,
-            Seed = Random.Next()
+            Seed = Random.Next(),
+            PlayerCount = GetPlayers(scene).Length
         }, GetPlayers(scene));
     }
 
@@ -238,10 +324,21 @@ public class UcsServerAddon : ServerAddon
         public readonly string SceneName = name;
 
         public bool Editing;
-        public int Selected;
-        public int Placed;
+        public readonly List<ushort> Selected = [];
+        public readonly List<ushort> Placed = [];
+
+        public int WinPoints = 10;
+        public int FirstPoints = 5;
+        public int TargetPoints = 1000;
         
         public readonly Dictionary<ushort, int> Wins = [];
         public readonly Dictionary<ushort, bool> Won = [];
+        public ushort First;
+        public bool HasFirst;
+
+        public void CheckRoundOver()
+        {
+            if (Won.Count >= GetPlayers(SceneName).Length && !Editing) ToEditor(this);
+        }
     }
 }

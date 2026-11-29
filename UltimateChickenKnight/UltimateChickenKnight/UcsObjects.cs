@@ -222,6 +222,7 @@ public static class UcsObjects
             UcsEditManager.DidWin = true;
             UcsEditManager.StartedSpectating = false;
             UcsEditManager.IsSpectating = true;
+            HeroController.instance.vignette.gameObject.SetActive(false);
 
             StartCoroutine(EndControl());
             PlayerData.instance.isInvincible = true;

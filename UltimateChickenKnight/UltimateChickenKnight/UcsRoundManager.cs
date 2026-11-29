@@ -13,22 +13,22 @@ public static class UcsRoundManager
         ModHooks.TakeDamageHook += (ref type, damage) =>
         {
             if (!UcsEditManager.IsPlaying || damage == 0) return damage;
-            Died(type == 1 ? UltimateChickenKnight.DeathType.Damage : UltimateChickenKnight.DeathType.Hazard);
+            Died(type == 1 ? UcsConfig.DeathType.Damage : UcsConfig.DeathType.Hazard);
             if (damage >= PlayerData._instance.health)
             {
-                Died(UltimateChickenKnight.DeathType.Death);
+                Died(UcsConfig.DeathType.Death);
                 return 0;
             }
             return damage;
         };
     }
 
-    private static void Died(UltimateChickenKnight.DeathType type)
+    private static void Died(UcsConfig.DeathType type)
     {
         if (UcsEditManager.RoundOver || !UcsEditManager.IsPlaying || UcsEditManager.IsEditing ||
-            (type != UltimateChickenKnight.Instance.Settings.DeathType && 
-             type != UltimateChickenKnight.DeathType.Death
-             && UltimateChickenKnight.Instance.Settings.DeathType != UltimateChickenKnight.DeathType.Damage)) return;
+            (type != UcsConfig.CurrentSettings.deathType && 
+             type != UcsConfig.DeathType.Death
+             && UcsConfig.CurrentSettings.deathType != UcsConfig.DeathType.Damage)) return;
         
         UcsEditManager.RoundOver = true;
         UltimateChickenKnight.Instance.StartCoroutine(Deactivate());
