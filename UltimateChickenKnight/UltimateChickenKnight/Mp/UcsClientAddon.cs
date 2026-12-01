@@ -110,6 +110,7 @@ public class UcsClientAddon : ClientAddon
         {
             UcsEditorUI.HideForeignCursors();
             EditManager.IsEditing = false;
+            EditManager.CurrentScale = 1;
             UcsEditManager.RoundOver = false;
             UcsEditManager.IsEditing = true;
             UcsEditManager.IsPlaying = true;
